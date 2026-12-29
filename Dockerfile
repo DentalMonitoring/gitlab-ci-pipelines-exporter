@@ -1,25 +1,20 @@
-##
-# BUILD CONTAINER
-##
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine AS build
 
-FROM alpine:3.23@sha256:5b10f432ef3da1b8d4c7eb6c487f2f5a8f096bc91145e68878dd4a5019afde11 as certs
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+ARG TARGETOS TARGETARCH VERSION=dev
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
+    -ldflags "-s -w -X main.version=$VERSION" \
+    -o /gitlab-ci-pipelines-exporter ./cmd/gitlab-ci-pipelines-exporter
 
-RUN \
-apk add --no-cache ca-certificates
+# CA certificates only: no shell, no package manager
+FROM gcr.io/distroless/static-debian13:nonroot
 
-##
-# RELEASE CONTAINER
-##
+COPY --from=build /gitlab-ci-pipelines-exporter /usr/local/bin/gitlab-ci-pipelines-exporter
 
-FROM busybox:1.37-glibc@sha256:3f9777e7e82e8591542f72b965ec7db7e8b3bdb59692976af1bb9b2850b05a4e
-
-WORKDIR /
-
-COPY --from=certs /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
-ARG TARGETPLATFORM
-COPY ${TARGETPLATFORM}/gitlab-ci-pipelines-exporter /usr/local/bin/
-
-# Run as nobody user
+# Same user as upstream (nobody)
 USER 65534
 
 EXPOSE 8080
